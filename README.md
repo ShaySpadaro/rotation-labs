@@ -6,6 +6,8 @@ I built it during my season playing professional volleyball in Slovenia. I  serv
 
 **Live demo:** https://shayspadaro.github.io/rotation-labs/
 
+![Serve receive in rotation 1, with player names and numbers on their backs](docs/screenshots/serve-receive.png)
+
 
 ## What it does
 
@@ -17,6 +19,10 @@ I built it during my season playing professional volleyball in Slovenia. I  serv
 - Play calls for each hitter: high ball, go, shoot, 31, 1, back 1, slide, pop, back 2, pipe, bic, 30, D, plus one-tap presets
 - An offense editor: drag where each hitter starts the approach, where they take off, how the route bends, where non-hitters cover and where the setter target is
 
+![Slide play: the middle runs behind the setter while every hitter runs their route](docs/screenshots/offense-slide.png)
+
+<img src="docs/screenshots/edit-offense-map.png" alt="Offense editor on the court map: drag approach starts, takeoffs and the setter target" width="360">
+
 
 **Defense**
 - Perimeter and rotational defense
@@ -25,12 +31,20 @@ I built it during my season playing professional volleyball in Slovenia. I  serv
 - 8 shot outcomes: line, cross, sharp angle, tip, roll shot, deep corner, off the block and stuff block. Whoever is closest to the shot digs it.
 - A defense editor: drag where each player digs against each attack
 
+![Double block on their outside, with the back row in perimeter defense](docs/screenshots/defense-block.png)
+
+![Side view of the block and dig](docs/screenshots/defense-side.png)
+
 
 **Team**
 - Paste a roster straight from a spreadsheet (number, last name, position)
 - Pick a starting lineup. Anyone can play any spot.
 - Names and numbers show up on the players' backs
 - Team codes: pack your whole setup into one code and load it on any device, no account needed
+
+![Team tab: paste a roster, pick a lineup, share a team code](docs/screenshots/team.png)
+
+<img src="docs/screenshots/mobile.png" alt="Rotation Lab on a phone" width="300">
 
 
 ## How to run it
