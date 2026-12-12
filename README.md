@@ -4,6 +4,8 @@ An interactive 3D volleyball rotation and play visualizer. Pick a rotation, see 
 
 I built it during my season playing professional volleyball in Slovenia. I  serve receive every day, and the hardest thing to explain to younger players is rotations. People learn them from static diagrams or by watching film. I wanted something you can move around and play with.
 
+**Live demo:** https://shayspadaro.github.io/rotation-labs/
+
 
 ## What it does
 
