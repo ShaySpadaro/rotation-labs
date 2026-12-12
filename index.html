@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volleyball rotations 3D</title>
+<meta name="claude:search" content="An interactive 3D volleyball rotation visualizer for a 5-1 or 6-2 system. Pick any of the six rotations, see serve receive formations and base positions when serving, then play out serve, pass, set and attack at adjustable speed. A top-down court map lets you drag players to build your own formations with live overlap-rule checking. Night court look with blue players, a yellow libero and a red opposing server.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#060e1a;--panel:#0b1728;--line:#1c2f4a;--ink:#e6eefc;--mute:#8da2c0;--blue:#4aa3ff;--lib:#ffc83d;--red:#ff5a5f;--ok:#3ddc97}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",sans-serif;margin:0;line-height:1.05}
+button{font:600 14px Barlow,sans-serif;color:var(--ink);background:#13243c;border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer}
+button:hover{border-color:#2f5180}
+button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#04101f}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--lib);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100vh;height:100dvh}
+.stage{position:relative;background:radial-gradient(120% 80% at 50% 30%,#10223d 0%,#060e1a 70%)}
+#view{position:absolute;inset:0}
+.hud{position:absolute;left:16px;top:14px;right:16px;display:flex;justify-content:space-between;gap:12px;pointer-events:none}
+.hud h1{font-size:clamp(26px,3.4vw,40px)}
+.hud p{margin:2px 0 0;color:var(--mute)}
+.tag{align-self:flex-start;font:700 18px "Barlow Condensed",sans-serif;padding:6px 12px;border-radius:8px;background:#0b1728cc;border:1px solid var(--line);white-space:nowrap}
+.cams{position:absolute;left:16px;bottom:14px;display:flex;gap:6px;flex-wrap:wrap}
+.cams button{background:#0b1728cc;min-height:36px}
+.cams button[aria-pressed=true]{background:var(--blue);color:#04101f}
+.side{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.grp h2{font-size:20px;margin-bottom:8px}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.rots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.rots button{padding:0;font-size:17px}
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.lbl{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin:10px 0 4px}
+input[type=range]{width:100%;accent-color:var(--blue);height:28px}
+.note{color:#c6d4ea;margin:0;font-size:14.5px}
+.legal{font-weight:600;font-size:14px;margin:6px 0 0}
+.legal.ok{color:var(--ok)}.legal.bad{color:var(--red)}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;position:sticky;top:-16px;margin:-16px -16px 0;padding:12px 16px;background:var(--panel);z-index:2;border-bottom:1px solid var(--line)}
+.pane{display:flex;flex-direction:column;gap:16px}.pane[hidden]{display:none}
+textarea,.side input[type=text],.side input[type=number],select{font:16px Barlow,sans-serif;color:var(--ink);background:#07111f;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{min-height:110px;resize:vertical}
+select{min-height:42px}
+.roster{display:flex;flex-direction:column;gap:6px}
+.pr{display:grid;grid-template-columns:64px minmax(0,1fr) 78px 40px;gap:6px;align-items:center}
+.pr button{padding:0;min-height:40px}
+.lu{display:grid;grid-template-columns:116px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
+.lu span{font-weight:600;font-size:14px;line-height:1.2}.lu small{display:block;color:var(--mute);font-weight:400}
+.warn{color:var(--lib);font-size:14px;margin:6px 0 0}
+svg#map{width:100%;height:auto;display:block;touch-action:none;background:#08131f;border-radius:10px;border:1px solid var(--line)}
+.small{color:var(--mute);font-size:13px;margin:6px 0 0}
+@media(max-width:900px){.tag{font-size:14px;white-space:normal;max-width:52%;text-align:right}.hud h1{font-size:26px}
+.app{grid-template-columns:1fr;height:auto}.stage{height:58vh;height:58svh}.side{border-left:0;border-top:1px solid var(--line)}.hud p{display:none}}
+</style>
+<div class="app">
+  <div class="stage">
+    <div id="view"></div>
+    <div class="hud">
+      <div><h1>Rotation lab</h1><p id="sub">5-1 system · 3-person serve receive</p></div>
+      <div class="tag" id="tag">Serve receive</div>
+    </div>
+    <div class="cams" id="cams"></div>
+  </div>
+  <aside class="side">
+    <div class="tabs" id="tabs"><button data-t="off" aria-pressed="true">Offense</button><button data-t="def" aria-pressed="false">Defense</button><button data-t="team" aria-pressed="false">Team</button></div>
+    <div class="pane" id="shared1">
+    <div class="grp">
+      <h2>System</h2>
+      <div class="phases" id="sys" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+    </div>
+    <div class="grp">
+      <h2>Rotation <span class="small" style="font:500 13px Barlow,sans-serif">(1 = setter in zone 1, 2 = setter in 6, and so on)</span></h2>
+      <div class="rots" id="rots"></div>
+    </div>
+    </div>
+    <div class="pane" id="paneOff">
+    <div class="grp">
+      <h2>Phase</h2>
+      <div class="phases" id="phases"></div>
+    </div>
+    <div class="grp">
+      <h2>Serve at</h2>
+      <div class="row" id="serveTo"></div>
+      <h2 style="margin-top:12px">Set to</h2>
+      <div class="row" id="setTo"></div>
+      <h2 style="margin-top:14px">Play call</h2>
+      <div class="row" id="presets" style="margin-bottom:10px"></div>
+      <div id="routes"></div>
+    </div>
+    </div>
+    <div class="pane" id="paneDef" hidden>
+      <div class="grp"><h2>Phase</h2><div class="phases" id="dphases" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div></div>
+      <div class="grp"><h2>Defense system</h2><div class="phases" id="dsys" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div></div>
+      <div class="grp"><h2>Their attack</h2><div class="row" id="dside"></div></div>
+      <div class="grp"><h2>Our block</h2><div class="row" id="dblock"></div></div>
+      <div class="grp"><h2>Their shot</h2><div class="row" id="dshot"></div></div>
+    </div>
+    <div class="pane" id="shared2">
+    <div class="grp">
+      <div class="lbl" style="margin-top:0"><span>Timeline</span><span id="tlab">0.0s</span></div>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline">
+      <div class="lbl"><span>Speed</span><span id="slab">0.6x</span></div>
+      <input type="range" id="speed" min="0.15" max="1.5" step="0.05" value="0.6" aria-label="Speed">
+    </div>
+    <div class="grp">
+      <h2>Court map</h2>
+      <svg id="map" viewBox="-5 -1.4 10 11" aria-label="Top-down court map"></svg>
+      <p class="legal" id="legal"></p>
+      <p class="small" id="maphelp"></p>
+      <div class="row" style="margin-top:8px"><button id="editOff" aria-pressed="false">Edit offense</button><button id="reset">Reset this rotation</button><button id="resetOff" hidden>Reset routes + offense spots</button></div>
+    </div>
+    <div class="grp">
+      <h2>This rotation</h2>
+      <p class="note" id="note"></p>
+    </div>
+    </div>
+    <div class="pane" id="paneTeam" hidden>
+      <div class="grp">
+        <h2>Import roster</h2>
+        <p class="small" style="margin:0 0 8px">One player per line: number, last name, position. Position is optional (S, OH, MB, OPP, L, DS). Commas, tabs or spaces all work, so you can paste straight from a spreadsheet.</p>
+        <textarea id="imp" placeholder="7, Novak, OH&#10;12 Horvat MB&#10;3	Kranjc	S"></textarea>
+        <div class="row" style="margin-top:8px"><button id="impBtn">Add to roster</button><button id="clrBtn">Clear roster</button></div>
+        <p class="small" id="impMsg"></p>
+      </div>
+      <div class="grp">
+        <h2>Roster <span class="small" id="rcount" style="font:500 13px Barlow,sans-serif"></span></h2>
+        <div class="roster" id="roster"></div>
+        <div class="row" style="margin-top:8px"><button id="addP">Add player</button></div>
+      </div>
+      <div class="grp">
+        <h2>Starting lineup</h2>
+        <p class="small" style="margin:0 0 10px">Pick who plays each spot. Zones are where they start in rotation 1. Anyone can go anywhere; players listed at that position just show up first.</p>
+        <div id="lineup"></div>
+        <p class="warn" id="luWarn"></p>
+      </div>
+      <div class="grp">
+        <h2>Share your setup</h2>
+        <p class="small" style="margin:0 0 8px">Copy a code with your roster, lineup, formations, routes and defense spots. Paste it on any device to load it there. It's a snapshot: change something later and copy a new code.</p>
+        <div class="row"><button id="copyCode">Copy team code</button><button id="loadCode">Load code</button></div>
+        <textarea id="codeBox" placeholder="Paste a team code here, then tap Load code" style="margin-top:8px;min-height:80px;font-size:13px"></textarea>
+        <p class="small" id="codeMsg"></p>
+      </div>
+      <div class="grp">
+        <h2>Labels on players</h2>
+        <div class="phases" id="showAs"></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// ---------- volleyball model ----------
+const IDS=['S','OH1','MB1','OPP','OH2','MB2','L'];
+const R1Z={S:1,OH1:2,MB1:3,OPP:4,OH2:5,MB2:6};
+const NEXT={2:1,1:6,6:5,5:4,4:3,3:2};
+const HOME={4:[-3,1.6],3:[0,1.6],2:[3,1.6],5:[-3,6.2],6:[0,6.6],1:[3,6.2]};
+const TARGET0=[1.5,0.6];
+let off={routes:{},covers:{},target:null};try{Object.assign(off,JSON.parse(localStorage.getItem('vbrot-offense')||'{}'))}catch(e){}
+function saveOff(){try{localStorage.setItem('vbrot-offense',JSON.stringify(off))}catch(e){}}
+const TGT=()=>off.target||TARGET0;
+const BENCH=[-5.6,4.5];
+const DEFAULT={
+ 1:{OPP:[-3.6,1.2],MB1:[0.3,1.0],OH1:[2.8,5.9],OH2:[-2.8,6.2],L:[0,6.6],S:[4.0,8.3]},
+ 6:{OH2:[-2.8,5.9],OPP:[1.0,0.9],MB1:[3.6,1.0],L:[-0.1,6.6],S:[1.6,2.6],OH1:[2.8,6.3]},
+ 5:{MB2:[-3.9,0.9],OH2:[-2.6,5.8],OPP:[3.6,1.0],S:[-3.0,1.9],OH1:[0,6.6],L:[2.8,6.2]},
+ 4:{S:[-4.1,0.7],MB2:[-3.3,0.9],OH2:[-2.8,6.0],OH1:[0,6.6],L:[2.8,6.2],OPP:[4.0,8.3]},
+ 3:{OH1:[-2.8,5.9],S:[1.0,0.8],MB2:[3.6,1.0],L:[0,6.6],OPP:[1.4,8.3],OH2:[2.9,6.3]},
+ 2:{MB1:[-3.9,0.9],OH1:[-2.6,5.8],S:[3.4,0.8],OPP:[-3.8,8.2],OH2:[0,6.6],L:[2.8,6.2]}
+};
+// 6-2: rotations 4/3/2 are rotations 1/6/5 with the other setter, outsides and middles swapped
+const SWAP={S:'OPP',OPP:'S',OH1:'OH2',OH2:'OH1',MB1:'MB2',MB2:'MB1',L:'L'};
+const MIRROR={4:1,3:6,2:5};
+function defaults(sys,r){if(sys==='6-2'&&MIRROR[r]){const src=DEFAULT[MIRROR[r]],o={};for(const id in src)o[SWAP[id]]=src[id].slice();return o}
+ const o={};for(const id in DEFAULT[r])o[id]=DEFAULT[r][id].slice();return o}
+const NOTES={'5-1':{
+ 1:'Setter starts in zone 1 and hides deep in the right corner behind OH1, then releases to target at serve contact. OH2, libero and OH1 pass. No switch up front: OH1 stays right and hits right side, the opposite stays left and hits outside.',
+ 6:'Setter in zone 6 tucks right behind the opposite at the net, the shortest release in the system. OH2, libero and OH1 pass. Three front-row hitters.',
+ 5:'Setter in zone 5 hides behind MB2 at the left net and runs across. OH2 passes left, OH1 middle, libero right. Three front-row hitters.',
+ 4:'Setter is front row, stacked far left with MB2 so OH2 can drop back. OH2 passes in zone 5 and hits outside, OH1 passes middle, libero right. The opposite hides deep right and is a back-row D option.',
+ 3:'Setter front row in the middle. Opposite hides deep behind the passers and is the D option. OH1, libero and OH2 pass.',
+ 2:'Setter front row right, basically already at target. Opposite tucks into the back-left corner. OH1 passes left, OH2 middle, libero right.'},
+'6-2':{
+ 1:'S1 is back row in zone 1, hides deep right and releases. No switch up front: OH1 stays right, S2 stays left and hits outside. OH2, libero and OH1 pass.',
+ 6:'S1 in zone 6 tucks right behind S2 at the net and releases. S2 hits right side. OH2, libero and OH1 pass.',
+ 5:'S1 in zone 5 hides behind MB2 at the left net and runs across. S2 hits right side. OH2, OH1 and libero pass.',
+ 4:'S2 takes over the offense: back row in zone 1, hiding deep right. No switch up front: OH2 stays right, S1 stays left and hits outside. Mirror of rotation 1.',
+ 3:'S2 in zone 6 tucks behind S1 at the net and releases. S1 hits right side. Mirror of rotation 2.',
+ 2:'S2 in zone 5 hides behind MB1 at the left net and runs across. S1 hits right side. Mirror of rotation 3.'}};
+let sys='5-1';
+let saved={};try{saved=JSON.parse(localStorage.getItem('vbrot-v2')||'null')||{'5-1':JSON.parse(localStorage.getItem('vbrot-v1')||'{}')}}catch(e){}
+const OLD4=JSON.stringify({S:[-1.2,0.8],MB2:[0.4,1.0],OH2:[2.8,6.1],OH1:[-2.8,6.2],L:[0,6.6],OPP:[3.9,8.2]});
+try{const o=saved&&saved['5-1']&&saved['5-1'][4];if(o&&['S','MB2','OH2','OH1','L','OPP'].every(k=>JSON.stringify(o[k])===JSON.stringify(JSON.parse(OLD4)[k])))delete saved['5-1'][4]}catch(e){}
+const form={};for(const s of ['5-1','6-2']){form[s]={};for(const r in DEFAULT)form[s][r]=Object.assign(defaults(s,+r),(saved&&saved[s]&&saved[s][r])||{})}
+function persist(){try{localStorage.setItem('vbrot-v2',JSON.stringify(form))}catch(e){}}
+const F=r=>form[sys][r];
+const disp=id=>sys==='6-2'?({S:'S1',OPP:'S2'}[id]||id):id;
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let team={roster:[],lineup:{},show:'name'};try{const t0=JSON.parse(localStorage.getItem('vbrot-team-v1')||'null');if(t0&&Array.isArray(t0.roster))team=Object.assign(team,t0)}catch(e){}
+function saveTeam(){try{localStorage.setItem('vbrot-team-v1',JSON.stringify(team))}catch(e){}}
+const pOf=id=>team.roster.find(p=>p.id===team.lineup[id]);
+const lastName=p=>(p.name||'').trim().toUpperCase();
+function who(id){const p=pOf(id);return p?(p.num!==''?'#'+p.num+' ':'')+(p.name||'').trim():disp(id)}
+function labelText(id){const p=pOf(id);if(!p||team.show==='pos')return disp(id);
+ const n=(p.num!==''?p.num+' ':'')+lastName(p);return team.show==='both'?n+' · '+disp(id):n}
+
+function zonesFor(r){const k=(7-r)%6;const z={};for(const id in R1Z){let v=R1Z[id];for(let i=0;i<k;i++)v=NEXT[v];z[id]=v}
+ for(const m of ['MB1','MB2'])if([1,5,6].includes(z[m])){z.L=z[m];z[m+'_bench']=true}
+ return z}
+const isFront=z=>z>=2&&z<=4;
+function onCourt(r){const z=zonesFor(r);return IDS.filter(id=>id==='L'||!z[id+'_bench'])}
+function benchFor(r){const z=zonesFor(r);return IDS.filter(id=>z[id+'_bench'])}
+const role=id=>id.replace(/\d/,'');
+function setterId(r){if(sys==='5-1')return'S';return isFront(zonesFor(r).S)?'OPP':'S'}
+
+function checkLegal(r,pos){const z=zonesFor(r),P={};for(const id of onCourt(r))P[z[id]]=pos[id];
+ const rel=[[4,5,'d'],[3,6,'d'],[2,1,'d'],[4,3,'l'],[3,2,'l'],[5,6,'l'],[6,1,'l']];
+ return rel.map(([a,b,t])=>{const A=P[a],B=P[b];const ok=t==='d'?A[1]<B[1]:A[0]<B[0];return{a,b,t,ok,A,B}})}
+
+// base spots when we serve: setter/opposite right, OH left, MB middle; back row: right-side player zone 1, OH zone 6, libero zone 5
+function baseSpots(r,ids){const z=zonesFor(r),set=setterId(r),o={};
+ for(const id of ids){const rl=role(id),zz=id==='L'?z.L:z[id];
+  if(isFront(zz)){const st=stays(r);o[id]=rl==='MB'?[0,1.0]:rl==='OH'?(st?[3.1,1.0]:[-3.1,1.0]):(st?[-3.1,1.0]:[3.1,1.0])}
+  else o[id]=(id===set||rl==='OPP'||rl==='S')?[3.1,6.8]:rl==='OH'?[0,7.7]:[-3.1,6.8]}
+ return o}
+
+// ---------- three.js scene ----------
+const view=document.getElementById('view');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));
+view.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.fog=new THREE.Fog(0x060e1a,22,46);
+const cam=new THREE.PerspectiveCamera(45,1,0.1,200);
+cam.position.set(0,7.5,16.5);
+const ctl=new THREE.OrbitControls(cam,renderer.domElement);
+ctl.target.set(0,0.8,1);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*0.49;ctl.minDistance=5;ctl.maxDistance=40;
+scene.add(new THREE.HemisphereLight(0xbfd8ff,0x0a1424,0.9));
+const dl=new THREE.DirectionalLight(0xffffff,0.7);dl.position.set(4,12,8);scene.add(dl);
+
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.7,metalness:.05},o));
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(60,60),M(0x07101d));floor.rotation.x=-Math.PI/2;floor.position.y=-0.01;scene.add(floor);
+const court=new THREE.Mesh(new THREE.PlaneGeometry(9,18),M(0x0f2440,{emissive:0x0a1a33,emissiveIntensity:.6}));court.rotation.x=-Math.PI/2;scene.add(court);
+const lineM=new THREE.MeshBasicMaterial({color:0x8fb8ff,transparent:true,opacity:.75});
+function line(x,z,w,d){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),lineM);m.rotation.x=-Math.PI/2;m.position.set(x,0.005,z);scene.add(m)}
+line(-4.5,0,.05,18);line(4.5,0,.05,18);line(0,9,9,.05);line(0,-9,9,.05);line(0,0,9,.05);line(0,3,9,.04);line(0,-3,9,.04);
+for(const x of [-1.5,1.5]){const m=new THREE.Mesh(new THREE.PlaneGeometry(.02,6),new THREE.MeshBasicMaterial({color:0x3a5d8f,transparent:true,opacity:.35}));m.rotation.x=-Math.PI/2;m.position.set(x,.004,6);scene.add(m)}
+const netM=new THREE.Mesh(new THREE.PlaneGeometry(9.6,1),new THREE.MeshBasicMaterial({color:0x9db7d8,transparent:true,opacity:.16,side:THREE.DoubleSide}));netM.position.set(0,1.93,0);scene.add(netM);
+const band=new THREE.Mesh(new THREE.BoxGeometry(9.6,.07,.03),M(0xf2f6ff,{emissive:0x99aacc,emissiveIntensity:.4}));band.position.set(0,2.43,0);scene.add(band);
+const band2=band.clone();band2.position.y=1.45;band2.scale.y=.5;scene.add(band2);
+for(const s of [-1,1]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,2.6,12),M(0xc9d6ea));p.position.set(s*5.1,1.3,0);scene.add(p);
+ for(let i=0;i<8;i++){const a=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.225,6),M(i%2?0xffffff:0xff4757,{emissive:i%2?0x333333:0x661018}));a.position.set(s*4.5,2.0+i*.225+.11,0);scene.add(a)}}
+
+const up=new THREE.Vector3(0,1,0);
+function limb(r,mat){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.85,1,10),mat);scene.add(m);return m}
+function place(m,a,b){const d=new THREE.Vector3().subVectors(b,a);const L=d.length();m.position.copy(a).addScaledVector(d,.5);m.scale.set(SC,L,SC);m.quaternion.setFromUnitVectors(up,d.normalize())}
+function drawLabel(f,txt){const g=f.lc.getContext('2d');g.clearRect(0,0,320,64);let fs=34;
+ do{g.font=`700 ${fs}px "Barlow Condensed", sans-serif`;fs-=2}while(g.measureText(txt).width>280&&fs>16);
+ const w=Math.max(72,g.measureText(txt).width+28);
+ g.fillStyle='rgba(6,14,26,.78)';g.beginPath();g.roundRect?g.roundRect(160-w/2,10,w,44,12):g.rect(160-w/2,10,w,44);g.fill();
+ g.fillStyle=f.lcol;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,160,33);f.label.material.map.needsUpdate=true}
+function makeFig(txt,color,face=1){const mat=M(color,{emissive:color,emissiveIntensity:.35,roughness:.5});
+ const lc=document.createElement('canvas');lc.width=320;lc.height=64;
+ const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(lc),depthTest:false,transparent:true}));label.scale.set(1.875,.375,1);label.renderOrder=5;scene.add(label);
+ const f={mat,face,x:0,z:0,y:0,crouch:0,arms:'ready',vis:true,lc,label,lcol:'#'+color.toString(16).padStart(6,'0'),
+  parts:{ll:limb(.07,mat),rl:limb(.07,mat),torso:limb(.2,mat),la:limb(.05,mat),ra:limb(.05,mat)},
+  head:new THREE.Mesh(new THREE.SphereGeometry(.12,16,12),mat)};
+ scene.add(f.head);
+ const ring=new THREE.Mesh(new THREE.RingGeometry(.42,.5,32),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;scene.add(ring);f.ring=ring;
+ if(face===1){const jc=document.createElement('canvas');jc.width=256;jc.height=320;f.jc=jc;
+  f.jersey=new THREE.Mesh(new THREE.PlaneGeometry(.46*SC,.52*SC),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(jc),transparent:true}));scene.add(f.jersey)}
+ drawLabel(f,txt);return f}
+function drawJersey(f,num,name){const g=f.jc.getContext('2d');g.clearRect(0,0,256,320);
+ const dark=f.lcol==='#ffc83d';g.fillStyle=dark?'#1a1405':'#ffffff';g.strokeStyle=dark?'rgba(255,255,255,.4)':'rgba(4,16,31,.55)';g.lineJoin='round';g.textAlign='center';g.textBaseline='middle';
+ const fit=(t,fs,max)=>{do{g.font=`700 ${fs}px "Barlow Condensed", sans-serif`;fs-=2}while(g.measureText(t).width>max&&fs>14)};
+ if(name){fit(name,72,244);g.lineWidth=7;g.strokeText(name,128,50);g.fillText(name,128,50)}
+ if(num){fit(num,num.length>2?140:180,236);g.lineWidth=10;g.strokeText(num,128,name?200:160);g.fillText(num,128,name?200:160)}
+ f.jersey.material.map.needsUpdate=true}
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const SC=1.25;
+function pose(f){const all=[...Object.values(f.parts),f.head,f.label,f.ring];for(const o of all)o.visible=f.vis;if(f.jersey)f.jersey.visible=f.vis&&f.face===1;if(!f.vis)return;
+ const c=f.crouch,k=f.face,X=f.x,Z=f.z,Y=f.y;
+ const P=(dx,dy,dz)=>V(X+dx*SC,Y+dy*SC,Z+dz*k*SC);
+ const hy=.95-c*.32,sp=.14+c*.16,ln=c*.22;
+ place(f.parts.ll,P(-sp,0,.02),P(-.1,hy,0));place(f.parts.rl,P(sp,0,.02),P(.1,hy,0));
+ place(f.parts.torso,P(0,hy,0),P(0,hy+.58,-ln));
+ f.head.position.copy(P(0,hy+.78,-ln-.03));f.head.scale.setScalar(SC);
+ const ls=P(-.2,hy+.54,-ln),rs=P(.2,hy+.54,-ln);let lh,rh;
+ if(f.arms==='platform'){lh=P(-.04,hy-.12,-.48);rh=P(.04,hy-.12,-.48)}
+ else if(f.arms==='set'){lh=P(-.12,hy+1.18,-ln-.12);rh=P(.12,hy+1.18,-ln-.12)}
+ else if(f.arms==='swing'){lh=P(-.3,hy+1.03,-ln-.25);rh=P(.22,hy+1.24,-ln-.08)}
+ else if(f.arms==='block'){lh=P(-.2,hy+1.28,-ln-.3);rh=P(.2,hy+1.28,-ln-.3)}
+ else if(f.arms==='back'){lh=P(-.26,hy+.12,.38);rh=P(.26,hy+.12,.38)}
+ else if(f.arms==='serve'){lh=P(-.25,hy+.78,-ln-.3);rh=P(.2,hy+1.23,-ln)}
+ else{lh=P(-.32,hy+.1-c*.05,-(.22+c*.15));rh=P(.32,hy+.1-c*.05,-(.22+c*.15))}
+ place(f.parts.la,ls,lh);place(f.parts.ra,rs,rh);
+ if(f.jersey){f.jersey.position.copy(P(0,hy+.31,-ln*.53+.215));f.jersey.rotation.set(-Math.atan2(ln,.58),0,0)}
+ f.label.position.set(X,f.head.position.y+.5,Z);
+ f.ring.position.set(X,.01,Z)}
+const COL={S:0x7fd4ff,OH1:0x4aa3ff,OH2:0x4aa3ff,MB1:0x5b8cff,MB2:0x5b8cff,OPP:0x6fb2ff,L:0xffc83d};
+const figs={};for(const id of IDS)figs[id]=makeFig(id,COL[id]);
+const server=makeFig('SRV',0xff5a5f,-1);const oppSet=makeFig('SET',0xff5a5f,-1);oppSet.vis=false;
+const ball=new THREE.Mesh(new THREE.SphereGeometry(.11,20,14),M(0xfff4c2,{emissive:0xffd96b,emissiveIntensity:.6}));scene.add(ball);
+const TRAILN=60;const trailG=new THREE.BufferGeometry();const trailP=new Float32Array(TRAILN*3);trailG.setAttribute('position',new THREE.BufferAttribute(trailP,3));
+const trail=new THREE.Line(trailG,new THREE.LineDashedMaterial({color:0xffd96b,dashSize:.18,gapSize:.12,transparent:true,opacity:.7}));scene.add(trail);
+let trailPts=[];
+function relabel(){for(const id of IDS){drawLabel(figs[id],labelText(id));const p=pOf(id);
+ if(p)drawJersey(figs[id],String(p.num||''),lastName(p));else drawJersey(figs[id],'',disp(id))}}
+
+// ---------- state ----------
+let editing=false,tab='off';let rot=1,phase='receive',serveIdx=1,setKey='left',playing=false,t=0,speed=.6,T_END=5;
+const ease=u=>u<.5?2*u*u:1-((-2*u+2)**2)/2;
+const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,u)=>a+(b-a)*u;
+
+function passers(r){const P=F(r);return['OH1','OH2','L'].sort((a,b)=>P[a][0]-P[b][0])}
+const stays=r=>(sys==='5-1'&&r===1)||(sys==='6-2'&&(r===1||r===4));
+function slots(r){const z=zonesFor(r),P=F(r),set=setterId(r),sFront=isFront(z[set]),st=stays(r),list=[];
+ for(const id of onCourt(r)){if(id===set||id==='L')continue;const rl=role(id);
+  if(isFront(z[id])){let k=rl==='MB'?'middle':rl==='OH'?((st||(sFront&&P[id][0]>0))?'right':'left'):(st?'left':'right');list.push({key:k,id})}
+  else if(rl==='OH')list.push({key:'pipe',id});
+  else if(rl==='OPP'&&sFront)list.push({key:'D',id})}
+ const ord=['left','middle','right','pipe','D'];return list.sort((a,b)=>ord.indexOf(a.key)-ord.indexOf(b.key))}
+// attack routes: st = approach start, via = optional waypoint, j = takeoff, tc = contact time, sh = set height
+const ROUTES={
+ left:[{k:'high',n:'High ball',st:[-4.3,3.6],j:[-3.7,.9],tc:3.55,sh:1.7},
+  {k:'go',n:'Go ball',st:[-4.6,3.3],j:[-3.9,.8],tc:3.2,sh:.85},
+  {k:'shoot',n:'Shoot · flat inside',st:[-3.8,3.2],j:[-2.8,.75],tc:3.1,sh:.55},
+  {k:'31',n:'31',st:[-3.2,3.3],via:[-2.5,2.0],j:[-1.4,.7],tc:3.2,sh:.6}],
+ middle:[{k:'31',n:'31 · short in front',st:[-.4,3.0],j:[-1.4,.6],tc:3.05,sh:.5},
+  {k:'1',n:'1 · quick in front',st:[.9,2.9],j:[.6,.55],tc:2.95,sh:.35},
+  {k:'b1',n:'Back 1 · quick behind',st:[2.4,2.9],j:[2.3,.55],tc:2.95,sh:.35},
+  {k:'slide',n:'Slide · behind setter',st:[.6,2.8],via:[2.0,1.5],j:[3.6,.7],tc:3.2,sh:.6},
+  {k:'pop',n:'Pop · drift off the 1',st:[.9,2.9],via:[.6,1.5],j:[-.7,.65],tc:3.1,sh:.55}],
+ right:[{k:'high',n:'High ball',st:[4.4,3.4],j:[3.8,.9],tc:3.5,sh:1.5},
+  {k:'go',n:'Go ball',st:[4.5,3.1],j:[3.9,.8],tc:3.2,sh:.8},
+  {k:'shoot',n:'Shoot · flat inside',st:[4.2,3.0],j:[3.2,.75],tc:3.05,sh:.45},
+  {k:'b2',n:'Back 2',st:[4.0,3.3],via:[3.4,2.2],j:[2.5,.8],tc:3.25,sh:.7}],
+ pipe:[{k:'pipe',n:'Pipe',st:[.2,6.6],j:[.2,3.5],tc:3.5,sh:1.3},
+  {k:'bic',n:'Bic · quick pipe',st:[.8,6.2],j:[.8,3.6],tc:3.25,sh:.9},
+  {k:'30',n:'30 · pipe to the left',st:[-1.9,6.5],j:[-1.6,3.5],tc:3.5,sh:1.3}],
+ D:[{k:'D',n:'D · back right',st:[3.1,6.6],j:[2.9,3.5],tc:3.5,sh:1.3},
+  {k:'Df',n:'D fast',st:[3.4,6.2],j:[3.1,3.6],tc:3.25,sh:.9}]};
+const PRESETS=[['Base',{left:'high',middle:'1',right:'high',pipe:'pipe',D:'D'}],
+ ['Fast',{left:'go',middle:'1',right:'go',pipe:'bic',D:'Df'}],
+ ['Slide',{left:'go',middle:'slide',right:'b2',pipe:'pipe',D:'D'}],
+ ['31 combo',{left:'go',middle:'31',right:'high',pipe:'pipe',D:'D'}],
+ ['Pop',{left:'go',middle:'pop',right:'shoot',pipe:'bic',D:'D'}],
+ ['Back 1 + 31',{left:'31',middle:'b1',right:'high',pipe:'30',D:'D'}]];
+let routeSel={left:'high',middle:'1',right:'high',pipe:'pipe',D:'D'};try{Object.assign(routeSel,JSON.parse(localStorage.getItem('vbrot-routes')||'{}'))}catch(e){}
+const route=key=>{const b=ROUTES[key].find(x=>x.k===routeSel[key])||ROUTES[key][0];const e=(off.routes[key]||{})[b.k];return e?Object.assign({},b,e):b};
+function killFor(j){if(Math.abs(j[0])<1.6&&j[1]<1.5)return[-1.3*Math.sign(j[0]||1),-4.3];return[cl(-j[0]*.75,-3.6,3.6)||1.2,j[1]>2?-7.6:-6.6]}
+const SERVE_X=[-2.8,0,2.8];
+const routeG=new THREE.Group();scene.add(routeG);
+
+let plan=null;
+// rally after opponent serve: pass, set, attack
+function buildPlay(){const r=rot,P=F(r),sl=slots(r),set=setterId(r),bench=benchFor(r);
+ if(!sl.find(s=>s.key===setKey))setKey=sl[0].key;
+ const hit=sl.find(s=>s.key===setKey);const HR=route(hit.key);const Tc=HR.tc;
+ const rec=passers(r)[serveIdx];const sx=SERVE_X[serveIdx]*.6;
+ const rp=P[rec];const recPos=[rp[0]+(rp[0]-sx)*-.05,rp[1]-.35];
+ const keys={},jumps={},arms={};
+ const hj=HR.j,s=hj[0]<=0?1:-1;
+ const covers=[[hj[0]+1.3*s,hj[1]+1.8],[hj[0]+2.7*s,hj[1]+3.2],[hj[0]-.3*s,hj[1]+3.6],[0,7.4]].map(p=>[cl(p[0],-4.2,4.2),p[1]]);let ci=0;
+ while(routeG.children.length){const c0=routeG.children[0];c0.geometry.dispose();c0.material.dispose();routeG.remove(c0)}
+ const paths=[],coverPos={};
+ for(const id of IDS){arms[id]=[];
+  if(bench.includes(id)){keys[id]=[[0,...BENCH]];continue}
+  const Fp=P[id];const k=[[0,...Fp],[.5,...Fp]];
+  if(id===set){k.push([1.6,...TGT()]);arms[id].push([2.25,2.75,'set'])}
+  else{
+   if(id===rec){k.push([1.45,...recPos]);arms[id].push([1.15,1.75,'platform'])}
+   const s2=sl.find(q=>q.id===id);
+   if(s2){const R2=route(s2.key);const myTc=R2.tc;
+    k.push([Math.min(2.5,myTc-.8),...R2.st]);k.push([myTc-.62,...R2.st]);
+    if(R2.via)k.push([myTc-.36,...R2.via]);k.push([myTc-.12,...R2.j]);
+    jumps[id]={tc:myTc,h:s2===hit?1.0:.85};arms[id].push([myTc-.5,myTc-.3,'back'],[myTc-.3,myTc+.18,'swing']);
+    const pts=[R2.st,...(R2.via?[R2.via]:[]),R2.j];paths.push({id,pts,hit:s2===hit,name:R2.n,key:s2.key,rk:R2.k,via:!!R2.via});
+    const g=new THREE.BufferGeometry().setFromPoints(pts.map(q=>V(q[0],.03,q[1])));
+    const ln=new THREE.Line(g,new THREE.LineDashedMaterial({color:s2===hit?0xffd96b:0x8fc4ff,dashSize:.25,gapSize:.15,transparent:true,opacity:s2===hit?.9:.5}));ln.computeLineDistances();routeG.add(ln);
+    const dot=new THREE.Mesh(new THREE.RingGeometry(.16,.24,24),new THREE.MeshBasicMaterial({color:s2===hit?0xffd96b:0x8fc4ff,transparent:true,opacity:s2===hit?.9:.5,side:THREE.DoubleSide}));dot.rotation.x=-Math.PI/2;dot.position.set(R2.j[0],.03,R2.j[1]);routeG.add(dot)}
+   else{const cu=((off.covers[sys]||{})[r]||{})[id];const c=cu||covers[Math.min(ci++,3)];coverPos[id]=c;k.push([2.6,...c])}}
+  keys[id]=k}
+ const contact=[hj[0],3.55,hj[1]-.15];const kill=killFor(hj);
+ const ps=passers(r);
+ plan={kind:'play',keys,jumps,arms,bench,rec,Tc,hit,oppServer:true,sx,paths,coverPos,setter:set,
+  crouch:(id,tt)=>id===set?.25:ps.includes(id)?(tt<1.7?1:.5):.35,
+  stage:tt=>tt<.5?'Toss':tt<1.6?'Serve':tt<2.6?'Pass':tt<Tc?'Set':`Attack · ${HR.n.split(' · ')[0]}`,
+  ballSeg:[[0,.5,[sx,2.0,-10.0],[sx,2.95,-9.9],.75],[.5,1.6,[sx,2.95,-9.9],[recPos[0],.75,recPos[1]-.4],1.6],
+   [1.6,2.6,[recPos[0],.75,recPos[1]-.4],[TGT()[0],2.75,TGT()[1]],2.4],
+   [2.6,Tc,[TGT()[0],2.75,TGT()[1]],contact,HR.sh],
+   [Tc,Tc+.32,contact,[kill[0],.11,kill[1]],0],[Tc+.32,Tc+.9,[kill[0],.11,kill[1]],[kill[0]*1.2,.11,kill[1]-2.2],.6]]};
+ T_END=Tc+1.1}
+// we serve: rotational order at contact, then everyone switches to base
+function buildBase(){const r=rot,z=zonesFor(r);
+ const srv=IDS.find(id=>id!=='L'&&z[id]===1);
+ const mbServes=role(srv)==='MB';
+ const ids=IDS.filter(id=>id==='L'?!mbServes:(!z[id+'_bench']||id===srv));
+ const bench=IDS.filter(id=>!ids.includes(id));
+ const spots=baseSpots(r,ids.map(id=>id));
+ // libero zone lookup for a serving MB: give it zone 1 spot
+ const keys={},arms={};
+ for(const id of IDS){arms[id]=[];
+  if(bench.includes(id)){keys[id]=[[0,...BENCH]];continue}
+  const zz=id==='L'?z.L:z[id];const st=id===srv?[2.6,10.0]:HOME[zz];
+  const end=id===srv?(spots[id]||[3.1,6.8]):spots[id];
+  keys[id]=[[0,...st],[.75,...st],[id===srv?2.2:1.9,...end]];
+  if(id===srv)arms[id].push([0,.55,'serve'])}
+ const sx=2.6;
+ plan={kind:'base',keys,jumps:{},arms,bench,rec:null,Tc:99,hit:{id:null,key:''},oppServer:false,srv,
+  crouch:(id,tt)=>{const zz=id==='L'?z.L:z[id];if(id===srv&&tt<.75)return .05;return tt<.75?.3:isFront(zz)?.35:.85},
+  stage:tt=>tt<.55?`${who(srv)} serves`:tt<1.9?'Switch to base':'Base defense',
+  ballSeg:[[0,.5,[sx-.2,1.9,9.85],[sx-.2,2.95,9.8],.75],[.5,1.6,[sx-.2,2.95,9.8],[-1.2,.11,-6.2],2.0],[1.6,2.3,[-1.2,.11,-6.2],[-1.6,.11,-8.5],.5]]};
+ T_END=2.6}
+function keyAt(k,tt){if(tt<=k[0][0])return[k[0][1],k[0][2]];for(let i=1;i<k.length;i++){if(tt<=k[i][0]){const a=k[i-1],b=k[i];const u=ease((tt-a[0])/(b[0]-a[0]||1));return[lerp(a[1],b[1],u),lerp(a[2],b[2],u)]}}const l=k[k.length-1];return[l[1],l[2]]}
+function ballAt(tt){for(const[s,e,a,b,h]of plan.ballSeg){if(tt<=e){const u=cl((tt-s)/(e-s),0,1);const arc=4*h*u*(1-u);return[lerp(a[0],b[0],u),lerp(a[1],b[1],u)+arc,lerp(a[2],b[2],u)]}}return plan.ballSeg[plan.ballSeg.length-1][3]}
+
+function applyPlan(tt){
+ for(const id of IDS){const f=figs[id];const p=keyAt(plan.keys[id],tt);f.x=p[0];f.z=p[1];f.vis=true;
+  const bench=plan.bench.includes(id);
+  const j=plan.jumps[id];f.y=0;
+  if(j){const u=(tt-(j.tc-.32))/.64;if(u>0&&u<1)f.y=j.h*Math.sin(Math.PI*u)}
+  let c=bench?0:plan.crouch(id,tt);
+  if(j){const d=tt-(j.tc-.32);if(d>-.25&&d<0)c=1;else if(d>=0&&f.y>0)c=.1}
+  f.crouch=c;f.arms='ready';for(const[a,b,n]of plan.arms[id])if(tt>=a&&tt<=b)f.arms=n;
+  f.ring.material.opacity=(plan.kind==='def'&&id===plan.dig&&tt>plan.dTc-.2&&tt<plan.dTc+1)||(plan.kind!=='def'&&id===plan.rec&&tt>.5&&tt<1.7)||(plan.hit.id===id&&tt>2.6&&tt<plan.Tc+.2)||(id===plan.srv&&tt<.75)?.8:0}
+ if(plan.kind==='def'){const o=plan.opp;const h=keyAt(o.hit,tt);server.vis=true;server.x=h[0];server.z=h[1];server.y=0;server.crouch=.2;server.arms='ready';
+  const u=(tt-(o.hitJump-.32))/.64;if(u>0&&u<1)server.y=Math.sin(Math.PI*u);if(tt>o.hitJump-.5&&tt<o.hitJump-.3)server.arms='back';else if(tt>=o.hitJump-.3&&tt<o.hitJump+.18)server.arms='swing';
+  oppSet.vis=true;oppSet.x=o.set[0];oppSet.z=o.set[1];oppSet.y=0;oppSet.crouch=.2;oppSet.arms=tt>.55&&tt<(o.dump?o.dumpT+.1:.95)?'set':'ready';if(o.dump){const v=(tt-(o.dumpT-.35))/.6;if(v>0&&v<1)oppSet.y=.6*Math.sin(Math.PI*v)}}
+ else{oppSet.vis=false;server.vis=plan.oppServer;server.x=plan.sx||0;server.z=-10.1;server.crouch=.1;server.arms=tt<.6?'serve':'ready';server.y=0}
+ ball.position.set(...ballAt(tt))}
+function updateTrail(){trailPts.push(ball.position.clone());if(trailPts.length>TRAILN)trailPts.shift();
+ for(let i=0;i<TRAILN;i++){const p=trailPts[Math.max(0,i-(TRAILN-trailPts.length))]||ball.position;trailP[i*3]=p.x;trailP[i*3+1]=p.y;trailP[i*3+2]=p.z}
+ trailG.attributes.position.needsUpdate=true;trail.computeLineDistances()}
+
+// ---------- defense ----------
+let dsys='perimeter',dside='oh_high',dblock='auto',dshot='cross';
+let defEd={};try{defEd=JSON.parse(localStorage.getItem('vbrot-defense')||'{}')||{}}catch(e){}
+function saveDef(){try{localStorage.setItem('vbrot-defense',JSON.stringify(defEd))}catch(e){}}
+// their attacks, in our court coordinates: their side is z<0, their outside hits on our right (+x), their setter sits at our x=-1.5
+const ATT={
+ oh_high:{g:'Their outside',n:'High ball',x:3.6,z:-.85,st:[4.5,-3.7],tc:1.85,sh:1.6},
+ oh_go:{g:'Their outside',n:'Go',x:3.9,z:-.8,st:[4.7,-3.4],tc:1.45,sh:.8},
+ oh_shoot:{g:'Their outside',n:'Shoot',x:2.6,z:-.75,st:[3.8,-3.2],tc:1.4,sh:.55},
+ mb_1:{g:'Their middle',n:'1',x:-.7,z:-.6,st:[-.6,-3.0],tc:1.3,sh:.4},
+ mb_31:{g:'Their middle',n:'31',x:.8,z:-.65,st:[0,-3.0],tc:1.38,sh:.5},
+ mb_b1:{g:'Their middle',n:'Back 1',x:-2.3,z:-.6,st:[-2.0,-3.0],tc:1.3,sh:.4},
+ mb_slide:{g:'Their middle',n:'Slide',x:-3.3,z:-.7,st:[-.4,-2.8],via:[-2.0,-1.4],tc:1.5,sh:.6},
+ op_high:{g:'Their opposite',n:'High ball',x:-3.6,z:-.85,st:[-4.5,-3.5],tc:1.85,sh:1.5},
+ op_shoot:{g:'Their opposite',n:'Shoot',x:-3.0,z:-.75,st:[-4.3,-3.1],tc:1.4,sh:.55},
+ bk_pipe:{g:'Their back row',n:'Pipe',x:.2,z:-3.6,st:[.2,-6.8],tc:1.9,sh:1.3},
+ bk_bic:{g:'Their back row',n:'Bic',x:.9,z:-3.6,st:[.9,-6.4],tc:1.5,sh:.9},
+ bk_d:{g:'Their back row',n:'D',x:-2.8,z:-3.6,st:[-3.0,-6.6],tc:1.9,sh:1.3},
+ dump:{g:'Their setter',n:'Dump',x:-1.5,z:-.45,tc:.95,sh:0,dump:true}};
+if(!ATT[dside])dside='oh_high';
+const scheme=A=>A.z<-2?'P':A.x>1.5?'R':A.x<-1.5?'L':'M';
+function blockFor(A){const sc=scheme(A),x=A.x;
+ if(A.dump)return{order:['LF','MF','RF'],pos:[[-1.6,.45],[-.8,.45],[0,.45]],auto:1};
+ if(sc==='R'||sc==='L'){const x0=cl(x,-3.35,3.35),d=x0>0?-1:1;return{order:sc==='R'?['RF','MF','LF']:['LF','MF','RF'],pos:[0,1,2].map(i=>[x0+d*.8*i,.45]),auto:2}}
+ const sgn=x>=0?1:-1;return{order:['MF',sgn>0?'RF':'LF',sgn>0?'LF':'RF'],pos:[[x,.45],[x+.8*sgn,.45],[x-.8*sgn,.45]],auto:A.dump||(sc==='M'&&A.tc<1.42)?1:2}}
+const DEFR={perimeter:{R:{LF:[-2.9,3.0],MF:[.9,2.6],RF:[2.9,3.0],LB:[-3.1,5.9],BM:[.9,8.1],RB:[3.7,6.0]},
+  M:{LF:[-2.8,2.9],MF:[0,2.9],RF:[2.8,2.9],LB:[-3.1,6.2],BM:[0,7.9],RB:[3.1,6.2]},
+  P:{LF:[-2.8,3.0],MF:[0,3.0],RF:[2.8,3.0],LB:[-3.1,6.4],BM:[0,8.0],RB:[3.1,6.4]}},
+ rotational:{R:{LF:[-3.0,3.6],MF:[.9,2.6],RF:[2.9,3.0],LB:[-1.4,7.9],BM:[3.5,7.6],RB:[2.6,3.1]},
+  M:{LF:[-2.8,2.9],MF:[0,2.9],RF:[2.8,2.9],LB:[-3.1,6.2],BM:[0,7.9],RB:[3.1,6.2]},
+  P:{LF:[-2.8,3.0],MF:[0,3.0],RF:[2.8,3.0],LB:[-2.9,6.6],BM:[0,8.2],RB:[2.6,3.4]}}};
+const MIRR={LF:'RF',RF:'LF',LB:'RB',RB:'LB',MF:'MF',BM:'BM'};
+function defSpot(role){const A=ATT[dside],sc=scheme(A),E=defEd[dsys]||{};
+ const ed=(E[dside]||{})[role]||(E[sc]||{})[role];if(ed)return ed;
+ if(sc==='L'){const q=DEFR[dsys].R[MIRR[role]];return[-q[0],q[1]]}return DEFR[dsys][sc][role]}
+const SHOTN=[['line','Line'],['cross','Cross'],['angle','Sharp angle'],['tip','Tip'],['roll','Roll shot'],['deep','Deep corner'],['tool','Off the block'],['stuff','Stuff block']];
+function shotPt(A){if(A.dump)return[-1.9,1.9];const sg=Math.sign(A.x)||1,x=A.x;
+ return{line:[cl(x,-3.8,3.8),6.6],cross:[cl(-x*.8-sg*1.4,-3.7,3.7),6.0],angle:[-sg*3.7,2.7],tip:[cl(x*.7,-3.5,3.5),2.2],roll:[cl(x*.3,-3,3),4.4],deep:[-sg*3.5,8.6]}[dshot]}
+function rolesFor(r){const ids=onCourt(r),b=baseSpots(r,ids),o={};
+ for(const id of ids){const q=b[id];const fr=q[1]<3;const c=q[0]<-1?'L':q[0]>1?'R':'M';o[id]=fr?(c==='L'?'LF':c==='R'?'RF':'MF'):(c==='L'?'LB':c==='R'?'RB':'BM')}
+ return o}
+function buildDef(){const r=rot,ids=onCourt(r),bench=benchFor(r),base=baseSpots(r,ids),roles=rolesFor(r),set=setterId(r);
+ const A=ATT[dside],B=blockFor(A),Tc=A.tc;const n=dblock==='auto'?B.auto:{single:1,double:2,triple:3}[dblock];
+ const blockers=B.order.slice(0,n),spot={},keys={},jumps={},arms={};
+ for(const id of ids){const ro=roles[id];const bi=blockers.indexOf(ro);spot[id]=bi>=0?B.pos[bi]:defSpot(ro)}
+ const blockShot=!A.dump&&(dshot==='tool'||dshot==='stuff');
+ let dig=null;if(!blockShot){const sp=shotPt(A);let best=1e9;
+  for(const id of ids){if(blockers.includes(roles[id]))continue;const q=spot[id];const d=(q[0]-sp[0])**2+(q[1]-sp[1])**2;if(d<best){best=d;dig=id}}}
+ const soft=A.dump||dshot==='tip'||dshot==='roll';const tT=A.dump?.6:dshot==='tip'?.6:dshot==='roll'?.55:dshot==='deep'?.45:.38;
+ for(const id of IDS){arms[id]=[];if(bench.includes(id)){keys[id]=[[0,...BENCH]];continue}
+  const k=[[0,...base[id]],[.45,...base[id]],[Math.max(.6,Tc-.15),...spot[id]]];
+  if(blockers.includes(roles[id])){jumps[id]={tc:Tc+.05,h:.75};arms[id].push([Tc-.35,Tc+.35,'block'])}
+  if(id===dig)arms[id].push([Tc+tT-.3,Tc+tT+.12,'platform']);
+  if(dig&&id===set&&id!==dig){k.push([Tc+.55,...spot[id]],[Tc+1.25,...TGT()]);arms[id].push([Tc+1.2,Tc+1.45,'set'])}
+  keys[id]=k}
+ const sx=-1.5,sz=-.7,tg=TGT();const contact=A.dump?[sx,3.0,sz+.25]:[A.x,3.45,A.z+.12];
+ const seg=[[0,.8,[.4,1.0,-6.4],[sx,2.75,sz],2.2]];
+ if(A.dump)seg.push([.8,Tc,[sx,2.75,sz],contact,.1]);else seg.push([.8,Tc,[sx,2.75,sz],contact,A.sh]);
+ let end;
+ if(blockShot){const bp=B.pos[0];const hand=[bp[0],3.05,.08];seg.push([Tc,Tc+.12,contact,hand,0]);
+  if(dshot==='tool'){const so=bp[0]>=0?1:-1;seg.push([Tc+.12,Tc+.75,hand,[so*6.2,.15,4.5],.9]);end=Tc+1.3}
+  else{seg.push([Tc+.12,Tc+.45,hand,[bp[0]*.9,.11,-1.8],.25],[Tc+.45,Tc+.8,[bp[0]*.9,.11,-1.8],[bp[0]*.9,.11,-2.6],.3]);end=Tc+1.1}}
+ else{const dq=spot[dig];const digPt=[dq[0],.72,dq[1]-.4];
+  seg.push([Tc,Tc+tT,contact,digPt,soft?.9:dshot==='deep'?.5:0],[Tc+tT,Tc+tT+1.0,digPt,[tg[0],2.75,tg[1]],2.2],[Tc+tT+1.0,Tc+tT+1.4,[tg[0],2.75,tg[1]],[tg[0],2.75,tg[1]],0]);end=Tc+tT+1.3}
+ const H=A.dump?ATT.oh_high:A;const hk=[[0,...H.st],[(A.dump?1.1:Tc)-.72,...H.st]];if(H.via)hk.push([(A.dump?1.1:Tc)-.4,...H.via]);hk.push([(A.dump?1.1:Tc)-.12,H.x,H.z]);
+ plan={kind:'def',keys,jumps,arms,bench,rec:dig,Tc:99,hit:{id:null,key:''},oppServer:false,sx:0,dTc:Tc,roles,blockers,spot,dig,setter:set,A,blockShot,
+  opp:{hit:hk,hitJump:A.dump?1.1:Tc,set:[sx,sz],dump:!!A.dump,dumpT:Tc},
+  crouch:(id,tt)=>{if(blockers.includes(roles[id]))return .3;return tt<.45?.5:.9},
+  stage:tt=>tt<.8?'Their pass':tt<Tc?(A.dump?'Setter dump':'Their set'):blockShot?(dshot==='tool'?'Off the block':'Stuff block'):tt<Tc+tT?SHOTN.find(x=>x[0]===dshot)[1]:tt<Tc+tT+.9?'Dig':'Transition',
+  ballSeg:seg};
+ T_END=end}
+
+// ---------- camera presets ----------
+const CAMS={Behind:[[0,7.5,16.5],[0,.8,1]],Side:[[15,6.5,4],[0,1,2.5]],Top:[[0,21,4.6],[0,0,4.5]],'Server view':[[0,4.6,-15.5],[0,1,4]]};
+let camAnim=null;
+function goCam(n){const[p,tg]=CAMS[n];camAnim={t:0,p0:cam.position.clone(),t0:ctl.target.clone(),p1:V(...p),t1:V(...tg)};document.querySelectorAll('#cams button').forEach(b=>b.setAttribute('aria-pressed',b.textContent===n))}
+document.getElementById('cams').innerHTML=Object.keys(CAMS).map(n=>`<button aria-pressed="${n==='Behind'}">${n}</button>`).join('');
+document.getElementById('cams').onclick=e=>{if(e.target.tagName==='BUTTON')goCam(e.target.textContent)};
+
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+const ORDER=[1,6,5,4,3,2];const US=r=>ORDER.indexOf(r)+1;
+$('sys').innerHTML=['5-1','6-2'].map(s=>`<button data-s="${s}">${s}</button>`).join('');
+$('sys').onclick=e=>{const s=e.target.dataset.s;if(!s||s===sys)return;sys=s;relabel();renderTeam();start(phase==='receive'?'receive':phase)};
+$('rots').innerHTML=ORDER.map(r=>`<button data-r="${r}" aria-label="Rotation ${US(r)}, setter in zone ${r}">${US(r)}</button>`).join('');
+$('rots').onclick=e=>{const r=+e.target.dataset.r;if(!r)return;rot=r;start(phase)};
+const PH=[['receive','Serve receive'],['base','Base'],['play','Run the play']];
+$('phases').innerHTML=PH.map(([k,n])=>`<button data-p="${k}">${n}</button>`).join('');
+$('phases').onclick=e=>{const p=e.target.dataset.p;if(!p)return;
+ if(p===phase&&p==='play'){if(t>=T_END){t=0;trailPts=[]}playing=!playing;refresh()}else start(p)};
+const isPlay=()=>phase==='play'||phase==='dplay';
+function start(p){phase=p;drawLabel(server,p==='dplay'?'HIT':'SRV');if(!isPlay())editing=false;t=0;trailPts=[];if(p==='play'){buildPlay();playing=!editing;if(editing)t=Math.max(2.7,plan.Tc-.05)}
+ else if(p==='dplay'){buildDef();playing=!editing;if(editing)t=plan.dTc+.02}else{plan=null;playing=false}refresh()}
+$('serveTo').onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;serveIdx=+i;start('play')};
+$('setTo').onclick=e=>{const k=e.target.dataset.k;if(!k)return;setKey=k;start('play')};
+function saveRoutes(){try{localStorage.setItem('vbrot-routes',JSON.stringify(routeSel))}catch(e){}}
+$('presets').onclick=e=>{const i=e.target.dataset.pi;if(i===undefined)return;Object.assign(routeSel,PRESETS[+i][1]);saveRoutes();start('play')};
+$('routes').addEventListener('change',e=>{const k=e.target.dataset.rk;if(!k)return;routeSel[k]=e.target.value;saveRoutes();setKey=k;start('play')});
+$('speed').oninput=e=>{speed=+e.target.value;$('slab').textContent=speed.toFixed(2).replace(/0$/,'')+'x'};
+$('scrub').oninput=e=>{if(!isPlay())start(tab==='def'?'dplay':'play');playing=false;t=+e.target.value/1000*T_END;refresh()};
+$('editOff').onclick=()=>{editing=!editing;if(editing)start(tab==='def'?'dplay':'play');refresh()};
+$('resetOff').onclick=()=>{const b=$('resetOff');if(!b.dataset.c){b.dataset.c=1;b.textContent='Tap again to reset';return}delete b.dataset.c;b.textContent='Reset routes + offense spots';if(tab==='def'){defEd={};saveDef();if(phase==='dplay')start('dplay')}else{off={routes:{},covers:{},target:null};saveOff();if(phase==='play')buildPlay()}refresh()};
+$('reset').onclick=()=>{form[sys][rot]=defaults(sys,rot);persist();start('receive')};
+const SETN={left:'Left side',middle:'Middle',right:'Right side',pipe:'Pipe',D:'D (back-row)'};
+function tagText(){return`Rotation ${US(rot)} · `+(phase==='receive'?'serve receive':(phase==='base'||phase==='dbase')?'base defense':plan.stage(t))}
+function refresh(){
+ document.querySelectorAll('#sys button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===sys));
+ document.querySelectorAll('#rots button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.r===rot));
+ document.querySelectorAll('#phases button').forEach(b=>{const k=b.dataset.p,on=k===phase;b.setAttribute('aria-pressed',on);
+  const base=PH.find(x=>x[0]===k)[1];b.textContent=on&&k==='play'?(playing?'Pause':t>=T_END?'Replay':'Play'):base});
+ const ps=passers(rot);
+ $('serveTo').innerHTML=ps.map((id,i)=>`<button data-i="${i}" aria-pressed="${i===serveIdx}">${['Left','Middle','Right'][i]} · ${esc(who(id))}</button>`).join('');
+ const sl=slots(rot);if(!sl.find(s=>s.key===setKey))setKey=sl[0].key;
+ $('setTo').innerHTML=sl.map(s=>`<button data-k="${s.key}" aria-pressed="${s.key===setKey}">${SETN[s.key]} · ${esc(who(s.id))}</button>`).join('');
+ const cur=sl.map(x=>x.key);
+ $('presets').innerHTML=PRESETS.map(([n,m],i)=>`<button data-pi="${i}" aria-pressed="${cur.every(k=>m[k]===route(k).k)}">${n}</button>`).join('');
+ $('routes').innerHTML=sl.map(x=>`<label class="lu"><span>${SETN[x.key]}<small>${esc(who(x.id))}</small></span><select data-rk="${x.key}">${ROUTES[x.key].map(o=>`<option value="${o.k}" ${o.k===route(x.key).k?'selected':''}>${o.n}</option>`).join('')}</select></label>`).join('');
+ $('note').textContent=tab==='def'?defNote():phase==='base'?`Base defense when we're serving. ${who(IDS.find(id=>id!=='L'&&zonesFor(rot)[id]===1))} serves from zone 1. Everyone stays in rotational order until contact, then switches: ${stays(rot)?'front row keeps its sides here (outside right, opposite left), middle to the middle;':(sys==='5-1'?'setter or opposite':'the setters')+' to the right side, outsides left, middles in the middle;'} back row goes right-side player zone 1, outside zone 6, libero zone 5.`:NOTES[sys][rot];
+ $('sub').textContent=tab==='def'?`${sys} system · ${dsys} defense`:`${sys} system`;
+ $('tag').textContent=tagText();
+ $('editOff').setAttribute('aria-pressed',editing);$('editOff').textContent=editing?'Done editing':tab==='def'?'Edit defense':'Edit offense';$('resetOff').hidden=!editing;if(!$('resetOff').dataset.c)$('resetOff').textContent=tab==='def'?'Reset defense spots':'Reset routes + offense spots';$('reset').hidden=editing||tab==='def';
+ $('maphelp').textContent=tab==='def'?'Tap Edit defense to drag where each player digs against the attack you picked. Saved per defense system and attack.':'Drag players in Serve receive to build your own formation. Tap Edit offense to move hitter routes, where non-hitters stand and the setter target. Everything saves in this browser.';
+ renderDef();
+ drawMap()}
+
+// ---------- court map ----------
+const svg=$('map');
+function mapPositions(){if(isPlay()&&plan){const o={};for(const id of IDS)o[id]=keyAt(plan.keys[id],t);return o}if(phase==='play'){const o={};for(const id of IDS)o[id]=[figs[id].x,figs[id].z];return o}return F(rot)}
+function drawMap(){const z=zonesFor(rot),P=mapPositions();const ids=phase==='receive'||!plan?onCourt(rot):IDS.filter(id=>!plan.bench.includes(id));
+ let h=`<rect x="-4.5" y="-1.3" width="9" height="1.3" fill="#0a1626"/><rect x="-4.5" y="0" width="9" height="9" fill="#0f2440" stroke="#8fb8ff" stroke-width=".05"/>
+ <line x1="-4.5" x2="4.5" y1="3" y2="3" stroke="#8fb8ff" stroke-width=".03" opacity=".6"/><line x1="-4.9" x2="4.9" y1="0" y2="0" stroke="#e6eefc" stroke-width=".1"/>
+ <text x="0" y="-.45" fill="#8da2c0" font-size=".42" text-anchor="middle" font-family="Barlow, sans-serif">net</text>`;
+ for(const k in HOME)h+=`<text x="${HOME[k][0]}" y="${HOME[k][1]+.5}" fill="#2a4870" font-size="1.1" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700">${k}</text>`;
+ const checks=checkLegal(rot,F(rot));
+ if(phase==='receive')for(const c of checks)h+=`<line x1="${c.A[0]}" y1="${c.A[1]}" x2="${c.B[0]}" y2="${c.B[1]}" stroke="${c.ok?'#3ddc97':'#ff5a5f'}" stroke-width="${c.ok?.05:.12}" stroke-dasharray="${c.ok?'.2 .15':''}" opacity="${c.ok?.55:1}"/>`;
+ else{if(phase==='play'&&plan&&plan.paths)for(const pa of plan.paths){const c=pa.hit?'#ffd96b':'#8fc4ff';h+=`<polyline points="${pa.pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="${pa.hit?.09:.06}" stroke-dasharray=".25 .15" opacity="${pa.hit?.95:.6}"/><circle cx="${pa.j?pa.j[0]:pa.pts[pa.pts.length-1][0]}" cy="${pa.pts[pa.pts.length-1][1]}" r=".2" fill="none" stroke="${c}" stroke-width=".06"/>`}
+ if(phase==='dplay'&&plan){const A=ATT[dside],q=plan.dig?plan.spot[plan.dig]:[blockFor(A).pos[0][0],.2],az=Math.max(A.z,-1.15);h+=`<line x1="${A.x}" y1="${az}" x2="${q[0]}" y2="${q[1]}" stroke="#ff5a5f" stroke-width=".06" stroke-dasharray=".2 .14" opacity=".8"/><circle cx="${A.x}" cy="${az}" r=".26" fill="#ff5a5f"/>`}
+ const b=ball.position;if(b.z>-1.3)h+=`<circle cx="${b.x}" cy="${Math.min(b.z,9.8)}" r=".18" fill="#fff4c2"/>`}
+ for(const id of ids){const p=P[id];const col=id==='L'?'#ffc83d':'#4aa3ff';const zz=id==='L'?z.L:z[id];const fr=isFront(zz);
+  h+=`<g class="pl" data-id="${id}" style="cursor:${phase==='receive'?'grab':'pointer'}"><circle cx="${p[0]}" cy="${Math.min(p[1],9.6)}" r=".46" fill="${col}" stroke="${fr?'#e6eefc':'none'}" stroke-width=".07"/><text x="${p[0]}" y="${Math.min(p[1],9.6)+.14}" font-size=".38" text-anchor="middle" fill="#04101f" font-family="Barlow Condensed, sans-serif" font-weight="700">${pOf(id)&&pOf(id).num!==''?esc(pOf(id).num):disp(id)}</text>${pOf(id)?`<text x="${p[0]}" y="${Math.min(p[1],9.6)+.82}" font-size=".3" text-anchor="middle" fill="#c6d4ea" font-family="Barlow, sans-serif">${esc((pOf(id).name||'').slice(0,12))}</text>`:''}</g>`}
+ if(editing&&phase==='dplay'&&plan){for(const id in plan.spot){if(plan.blockers.includes(plan.roles[id]))continue;const c=plan.spot[id];h+=`<rect class="hd" data-h="d|${plan.roles[id]}" x="${c[0]-.26}" y="${c[1]-.26}" width=".52" height=".52" transform="rotate(45 ${c[0]} ${c[1]})" fill="${id==='L'?'#ffc83d':'#4aa3ff'}" stroke="#e6eefc" stroke-width=".06"/>`}}
+ if(editing&&phase==='play'&&plan){
+  for(const pa of plan.paths){const n=pa.pts.length;const c=pa.hit?'#ffd96b':'#8fc4ff';
+   h+=`<rect class="hd" data-h="r|${pa.key}|st" x="${pa.pts[0][0]-.24}" y="${pa.pts[0][1]-.24}" width=".48" height=".48" rx=".06" fill="${c}" stroke="#04101f" stroke-width=".05"/>`;
+   if(pa.via)h+=`<circle class="hd" data-h="r|${pa.key}|via" cx="${pa.pts[1][0]}" cy="${pa.pts[1][1]}" r=".2" fill="${c}" stroke="#04101f" stroke-width=".05"/>`;
+   h+=`<circle class="hd" data-h="r|${pa.key}|j" cx="${pa.pts[n-1][0]}" cy="${pa.pts[n-1][1]}" r=".3" fill="#04101f" stroke="${c}" stroke-width=".12"/>`}
+  for(const id in plan.coverPos){const c=plan.coverPos[id];h+=`<rect class="hd" data-h="c|${id}" x="${c[0]-.26}" y="${c[1]-.26}" width=".52" height=".52" transform="rotate(45 ${c[0]} ${c[1]})" fill="${id==='L'?'#ffc83d':'#4aa3ff'}" stroke="#e6eefc" stroke-width=".06"/>`}
+  const tg=TGT();h+=`<g class="hd" data-h="t"><circle cx="${tg[0]}" cy="${tg[1]}" r=".34" fill="#ff5a5f" opacity=".25"/><path d="M${tg[0]-.25} ${tg[1]-.25}L${tg[0]+.25} ${tg[1]+.25}M${tg[0]+.25} ${tg[1]-.25}L${tg[0]-.25} ${tg[1]+.25}" stroke="#ff5a5f" stroke-width=".1"/></g>`}
+ svg.innerHTML=h;
+ const bad=checks.filter(c=>!c.ok);const lg=$('legal');
+ if(phase==='dbase'){lg.className='legal';lg.textContent='Base defense: where everyone waits before the opponent sets.'}
+ else if(phase==='dplay'){lg.className='legal';lg.textContent=editing?'Editing defense. Drag a diamond to move where that player digs against this attack. Blockers follow the block setting.':'Red dot is their hitter, dashed line is the shot. The ringed player digs it.'}
+ else if(phase==='base'){lg.className='legal';lg.textContent='Base defense spots after the serve. Players line up in rotational order for the serve, then switch here.'}
+ else if(phase==='play'){lg.className='legal';lg.textContent=editing?'Editing offense. Drag a square to move where a hitter starts the approach, a ring to move the takeoff, a small dot to bend the route, a diamond to move a non-hitter, the red X to move the setter target.':'Live positions during the play.'}
+ else if(!bad.length){lg.className='legal ok';lg.textContent='Legal at serve contact: no overlaps.'}
+ else{lg.className='legal bad';lg.textContent='Overlap: '+bad.map(c=>c.t==='d'?`zone ${c.a} must be closer to the net than zone ${c.b}`:`zone ${c.a} must be left of zone ${c.b}`).join('; ')}}
+let drag=null;
+function svgPt(e){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
+let hdrag=null;
+svg.addEventListener('pointerdown',e=>{const hd=e.target.closest('.hd');if(hd&&editing){hdrag=hd.dataset.h;playing=false;svg.setPointerCapture(e.pointerId);e.preventDefault();return}
+ if(editing&&isPlay())return;const g=e.target.closest('.pl');if(!g)return;if(phase!=='receive')start('receive');drag=g.dataset.id;if(!onCourt(rot).includes(drag)){drag=null;return}svg.setPointerCapture(e.pointerId);e.preventDefault()});
+svg.addEventListener('pointermove',e=>{if(hdrag){const p=svgPt(e);const q=[+cl(p.x,-4.5,4.5).toFixed(2),+cl(p.y,.15,9.4).toFixed(2)];const [ty,a,b]=hdrag.split('|');
+  if(ty==='r'){const rk=route(a).k;off.routes[a]=off.routes[a]||{};off.routes[a][rk]=Object.assign(off.routes[a][rk]||{},{[b]:q})}
+  else if(ty==='d'){defEd[dsys]=defEd[dsys]||{};defEd[dsys][dside]=defEd[dsys][dside]||{};defEd[dsys][dside][a]=q;buildDef();applyPlan(t);drawMap();return}
+  else if(ty==='c'){off.covers[sys]=off.covers[sys]||{};off.covers[sys][rot]=off.covers[sys][rot]||{};off.covers[sys][rot][a]=q}
+  else off.target=q;
+  buildPlay();applyPlan(t);drawMap();return}
+ if(!drag)return;const p=svgPt(e);F(rot)[drag]=[+cl(p.x,-4.4,4.4).toFixed(2),+cl(p.y,.3,8.9).toFixed(2)];drawMap()});
+svg.addEventListener('pointerup',()=>{if(hdrag){hdrag=null;saveOff();saveDef();refresh();return}if(drag){drag=null;persist();refresh()}});
+
+// ---------- team tab ----------
+$('tabs').onclick=e=>{const k=e.target.dataset.t;if(!k||k===tab)return;tab=k;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===k));
+ $('paneOff').hidden=k!=='off';$('paneDef').hidden=k!=='def';$('paneTeam').hidden=k!=='team';$('shared1').hidden=k==='team';$('shared2').hidden=k==='team';
+ if(k==='team')renderTeam();else if(k==='def'){if(phase!=='dbase'&&phase!=='dplay')start('dbase')}else if(phase==='dbase'||phase==='dplay')start('receive');refresh()};
+const DPH=[['dbase','Base defense'],['dplay','Run the defense']];
+const btns=(arr,cur,attr)=>arr.map(([k,n])=>`<button data-${attr}="${k}" aria-pressed="${k===cur}">${n}</button>`).join('');
+function renderDef(){
+ $('dphases').innerHTML=DPH.map(([k,n])=>{const on=k===phase;return`<button data-p="${k}" aria-pressed="${on}">${on&&k==='dplay'?(playing?'Pause':t>=T_END?'Replay':'Play'):n}</button>`}).join('');
+ $('dsys').innerHTML=btns([['perimeter','Perimeter'],['rotational','Rotational']],dsys,'v');
+ const grp=[...new Set(Object.values(ATT).map(a=>a.g))];
+ $('dside').innerHTML=grp.map(g=>`<div class="lu" style="grid-template-columns:96px minmax(0,1fr);width:100%"><span>${(x=>x[0].toUpperCase()+x.slice(1))(g.replace('Their ',''))}</span><div class="row">${Object.entries(ATT).filter(([k,a])=>a.g===g).map(([k,a])=>`<button data-v="${k}" aria-pressed="${k===dside}">${a.n}</button>`).join('')}</div></div>`).join('');
+ $('dblock').innerHTML=btns([['auto','Auto'],['single','Single'],['double','Double'],['triple','Triple']],dblock,'v');
+ $('dshot').innerHTML=ATT[dside].dump?'<p class="small" style="margin:0">A dump is a tip by their setter, so there is no shot to pick.</p>':btns(SHOTN,dshot,'v')}
+function defNote(){const b=blockFor(ATT[dside]);const n=dblock==='auto'?b.auto:{single:1,double:2,triple:3}[dblock];
+ const base=dsys==='perimeter'?'Perimeter: back row stays deep around the edges, the off-blocker pulls off the net for the sharp angle and tips.':'Rotational: the line digger moves up to take tips, the middle back rotates over to the line deep, and the cross digger slides toward the middle.';
+ const A=ATT[dside];let s=`${base} ${n===1?'Single':n===2?'Double':'Triple'} block on ${A.g.toLowerCase()} ${A.n.toLowerCase()}.`;
+ if(plan&&plan.kind==='def'){if(plan.dig)s+=` ${A.dump?'On the dump':'On a '+SHOTN.find(x=>x[0]===dshot)[1].toLowerCase()+' shot'}, ${who(plan.dig)} digs it.`;else if(dshot==='tool')s+=' The ball goes off the block and out: their point.';else s+=' Stuff block: our point.'}return s}
+$('dphases').onclick=e=>{const p=e.target.dataset.p;if(!p)return;if(p===phase&&p==='dplay'){if(t>=T_END){t=0;trailPts=[]}playing=!playing;refresh()}else start(p)};
+const setD=(fn)=>e=>{const v=e.target.dataset.v;if(!v)return;fn(v);start('dplay')};
+$('dsys').onclick=setD(v=>dsys=v);$('dside').onclick=setD(v=>dside=v);$('dblock').onclick=setD(v=>dblock=v);$('dshot').onclick=setD(v=>dshot=v);
+const POS=['S','OH','MB','OPP','L','DS'];
+const SLOTN=()=>({S:sys==='6-2'?'Setter 1':'Setter',OH1:'Outside 1',MB1:'Middle 1',OPP:sys==='6-2'?'Setter 2':'Opposite',OH2:'Outside 2',MB2:'Middle 2',L:'Libero'});
+const SLOTPOS=()=>({S:'S',OH1:'OH',MB1:'MB',OPP:sys==='6-2'?'S':'OPP',OH2:'OH',MB2:'MB',L:'L'});
+const LU_ORDER=['S','OH1','MB1','OPP','OH2','MB2','L'];
+let nid=Date.now();
+function parseLine(l){const tk=l.split(/[,\t;]+|\s+/).map(x=>x.trim()).filter(Boolean);if(!tk.length)return null;
+ let num='',pos='',name=[];for(const x of tk){const u=x.toUpperCase().replace(/[^A-Z]/g,'');
+  if(!num&&/^#?\d{1,3}$/.test(x))num=x.replace('#','');else if(!pos&&POS.includes(u)&&x.length<=3)pos=u;else name.push(x)}
+ if(!name.length&&!num)return null;return{id:'p'+(nid++),num,name:name.join(' '),pos}}
+$('impBtn').onclick=()=>{const rows=$('imp').value.split(/\n/).map(parseLine).filter(Boolean);team.roster.push(...rows);saveTeam();$('imp').value='';$('impMsg').textContent=rows.length?`Added ${rows.length} player${rows.length>1?'s':''}.`:'Nothing to add. Put one player per line.';renderTeam()};
+$('clrBtn').onclick=()=>{if($('clrBtn').dataset.c){team.roster=[];team.lineup={};saveTeam();delete $('clrBtn').dataset.c;$('clrBtn').textContent='Clear roster';renderTeam();relabel();refresh()}else{$('clrBtn').dataset.c=1;$('clrBtn').textContent='Tap again to clear'}};
+$('addP').onclick=()=>{team.roster.push({id:'p'+(nid++),num:'',name:'',pos:''});saveTeam();renderTeam();const ins=$('roster').querySelectorAll('input[type=text]');ins[ins.length-1].focus()};
+function renderTeam(){
+ $('rcount').textContent=team.roster.length?`(${team.roster.length})`:'';
+ $('roster').innerHTML=team.roster.length?team.roster.map(p=>`<div class="pr" data-id="${esc(p.id)}"><input type="number" min="0" max="99" value="${esc(p.num)}" aria-label="Number" data-f="num"><input type="text" value="${esc(p.name)}" aria-label="Last name" placeholder="Last name" data-f="name"><select data-f="pos" aria-label="Position"><option value="">Pos</option>${POS.map(x=>`<option ${p.pos===x?'selected':''}>${x}</option>`).join('')}</select><button data-del="1" aria-label="Remove">✕</button></div>`).join(''):'<p class="small" style="margin:0">No players yet. Paste a roster above or add one at a time.</p>';
+ const SN=SLOTN(),SP=SLOTPOS();
+ $('lineup').innerHTML=LU_ORDER.map(slot=>{const want=SP[slot];const sel=team.lineup[slot]||'';
+  const fit=team.roster.filter(p=>p.pos===want),rest=team.roster.filter(p=>p.pos!==want);
+  const opt=p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${p.num!==''?'#'+esc(p.num)+' ':''}${esc(p.name||'(no name)')}${p.pos&&p.pos!==want?' · '+esc(p.pos):''}</option>`;
+  return`<label class="lu"><span>${SN[slot]}<small>${slot==='L'?'replaces back-row middle':'starts zone '+R1Z[slot]}</small></span><select data-slot="${slot}"><option value="">Not set</option>${fit.length?`<optgroup label="Plays ${want}">${fit.map(opt).join('')}</optgroup>`:''}${rest.length?`<optgroup label="${fit.length?'Everyone else':'Roster'}">${rest.map(opt).join('')}</optgroup>`:''}</select></label>`}).join('');
+ const miss=LU_ORDER.filter(s=>!pOf(s)).length;
+ $('luWarn').textContent=!team.roster.length?'':miss?`${miss} spot${miss>1?'s':''} still open. Open spots show their position on the court.`:'';
+ $('showAs').innerHTML=[['name','Number + name'],['both','Name + position'],['pos','Position only']].map(([k,n])=>`<button data-s="${k}" aria-pressed="${team.show===k}">${n}</button>`).join('')}
+$('roster').addEventListener('input',e=>{const row=e.target.closest('.pr');const f=e.target.dataset.f;if(!row||!f)return;const p=team.roster.find(x=>x.id===row.dataset.id);p[f]=f==='num'?e.target.value.slice(0,3):e.target.value;saveTeam();relabel();refresh()});
+$('roster').addEventListener('change',e=>{if(e.target.dataset.f==='pos')renderTeam()});
+$('roster').addEventListener('click',e=>{if(!e.target.dataset.del)return;const id=e.target.closest('.pr').dataset.id;team.roster=team.roster.filter(p=>p.id!==id);for(const k in team.lineup)if(team.lineup[k]===id)delete team.lineup[k];saveTeam();renderTeam();relabel();refresh()});
+$('lineup').addEventListener('change',e=>{const slot=e.target.dataset.slot;if(!slot)return;const v=e.target.value;
+ if(v){for(const k in team.lineup)if(team.lineup[k]===v&&k!==slot){if(team.lineup[slot])team.lineup[k]=team.lineup[slot];else delete team.lineup[k]}team.lineup[slot]=v}else delete team.lineup[slot];
+ saveTeam();renderTeam();relabel();refresh()});
+// ---------- team code: whole setup packed into one string ----------
+const b64u={enc:u8=>{let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode(...u8.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},
+ dec:t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');const b=atob(t);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}};
+async function zip(str,inflate){const CS=inflate?window.DecompressionStream:window.CompressionStream;if(!CS)return null;
+ const st=new Blob([str]).stream().pipeThrough(new CS('deflate-raw'));return new Uint8Array(await new Response(st).arrayBuffer())}
+async function makeCode(){const data=JSON.stringify({v:1,sys,team,form,off,defEd,routeSel});
+ const z=await zip(new TextEncoder().encode(data)).catch(()=>null);return z?'VB1.'+b64u.enc(z):'VB0.'+b64u.enc(new TextEncoder().encode(data))}
+async function readCode(code){code=code.trim().replace(/^.*#/,'').replace(/\s+/g,'');const [tag,body]=code.split('.');if(!body)throw 0;
+ let bytes=b64u.dec(body);if(tag==='VB1'){bytes=await zip(bytes,true);if(!bytes)throw 0}else if(tag!=='VB0')throw 0;
+ const d=JSON.parse(new TextDecoder().decode(bytes));if(!d||d.v!==1||!d.team||!d.form)throw 0;return d}
+function applySetup(d){team=Object.assign({roster:[],lineup:{},show:'name'},d.team);
+ for(const k of ['5-1','6-2'])for(const r in DEFAULT)form[k][r]=Object.assign(defaults(k,+r),(d.form[k]||{})[r]||{});
+ off=Object.assign({routes:{},covers:{},target:null},d.off||{});defEd=d.defEd||{};Object.assign(routeSel,d.routeSel||{});if(d.sys)sys=d.sys;
+ saveTeam();persist();saveOff();saveDef();try{localStorage.setItem('vbrot-routes',JSON.stringify(routeSel))}catch(e){}
+ relabel();renderTeam();start(tab==='def'?'dbase':'receive')}
+$('copyCode').onclick=async()=>{const c=await makeCode();$('codeBox').value=c;
+ const link=/^https?:/.test(location.href)&&!/claude\.(ai|site)|claudeusercontent/.test(location.host)?location.origin+location.pathname+'#'+c:'';
+ try{await navigator.clipboard.writeText(link||c);$('codeMsg').textContent=link?'Link copied. Open it on any device to load this setup.':'Code copied. Paste it into this box on another device and tap Load code.'}
+ catch(e){$('codeBox').select();$('codeMsg').textContent='Code is in the box above. Select it and copy it.'}};
+$('loadCode').onclick=async()=>{try{const d=await readCode($('codeBox').value);applySetup(d);$('codeMsg').textContent=`Loaded ${d.team.roster.length} players and all saved formations, routes and defense spots.`}
+ catch(e){$('codeMsg').textContent="That code didn't load. Make sure you copied the whole thing."}};
+// a shared link on a self-hosted copy: #VB1.xxxx
+(async()=>{const h=location.hash.slice(1);if(!/^VB[01]\./.test(h))return;try{const d=await readCode(h);applySetup(d);history.replaceState(null,'',location.pathname)}catch(e){}})();
+$('showAs').onclick=e=>{const k=e.target.dataset.s;if(!k)return;team.show=k;saveTeam();renderTeam();relabel()};
+
+// ---------- loop ----------
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);renderer.domElement.style.width=w+'px';renderer.domElement.style.height=h+'px';cam.aspect=w/h;cam.fov=w<h?60:45;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(resize);ro.observe(view);
+let last=performance.now(),mapTick=0;
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(camAnim){camAnim.t=Math.min(1,camAnim.t+dt/.8);const u=ease(camAnim.t);cam.position.lerpVectors(camAnim.p0,camAnim.p1,u);ctl.target.lerpVectors(camAnim.t0,camAnim.t1,u);if(camAnim.t>=1)camAnim=null}
+ let bench;
+ if(isPlay()&&plan){if(playing){t+=dt*speed;if(t>=T_END){t=T_END;playing=false;refresh()}}
+  applyPlan(t);updateTrail();$('scrub').value=Math.round(t/T_END*1000);$('tlab').textContent=t.toFixed(1)+'s';
+  const sn=tagText();if($('tag').textContent!==sn)$('tag').textContent=sn;
+  if(playing&&(mapTick+=dt)>.08){mapTick=0;drawMap()}
+  trail.visible=true;ball.visible=true;routeG.visible=phase==='play';bench=plan.bench}
+ else{bench=benchFor(rot);const isB=phase==='base'||phase==='dbase',z0=zonesFor(rot),P=isB?baseSpots(rot,onCourt(rot)):F(rot),set=setterId(rot),k=1-Math.exp(-dt*7);
+  for(const id of IDS){const f=figs[id];const tg=bench.includes(id)?BENCH:P[id];f.x=lerp(f.x,tg[0],k);f.z=lerp(f.z,tg[1],k);f.y=0;f.vis=true;
+   f.crouch=lerp(f.crouch,bench.includes(id)?0:isB?(isFront(id==='L'?z0.L:z0[id])?.35:.85):(['OH1','OH2','L'].includes(id)?1:id===set?.2:.35),k);f.arms='ready';f.ring.material.opacity=0}
+  server.vis=!isB;oppSet.vis=false;ball.visible=!isB;server.x=0;server.z=-10.1;server.crouch=0;server.arms='ready';ball.position.set(.35,1.05,-9.75);trail.visible=false;routeG.visible=false;trailPts=[];
+  $('scrub').value=0;$('tlab').textContent='0.0s'}
+ for(const id of IDS){const f=figs[id];const b=bench.includes(id);f.mat.transparent=b;f.mat.opacity=b?.25:1;if(f.jersey)f.jersey.material.opacity=b?.25:1;pose(f)}
+ pose(server);pose(oppSet);ctl.update();renderer.render(scene,cam);requestAnimationFrame(frame)}
+for(const id of IDS){const b=benchFor(rot).includes(id);const p=b?BENCH:F(rot)[id];figs[id].x=p[0];figs[id].z=p[1]}
+document.fonts&&document.fonts.ready.then(()=>{relabel();server.label&&drawLabel(server,'SRV')});
+relabel();renderTeam();resize();refresh();requestAnimationFrame(frame);
+}
+</script>
+
+</body>
+</html>
